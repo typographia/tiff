@@ -495,34 +495,42 @@ impl Image {
             //     pub b: i8, // SampleFormat::Int
             // }
             // ```
-            PhotometricInterpretation::CIELab => Err(TiffError::UnsupportedError(
-                TiffUnsupportedError::InterpretationWithBits(
-                    PhotometricInterpretation::CIELab,
-                    vec![self.bits_per_sample; self.samples as usize],
-                ),
-            )),
-            // Unsupported due to extra unfiltering and conversion steps. We need to find the
-            // Decode tag (SRATIONAL; 2 * SamplesPerPixel) and apply the following conversion:
-            //
-            // L* = Decode[0] + Lsample x (Decode[1] - Decode[0]) / (2^n -1)
-            // …
-            //
-            // So we'll have a larger depth in the output and either worry about reducing fractions
-            // or turn everything into floats. That's a lot of decisions.
-            PhotometricInterpretation::ItuLab => Err(TiffError::UnsupportedError(
-                TiffUnsupportedError::InterpretationWithBits(
-                    PhotometricInterpretation::CIELab,
-                    vec![self.bits_per_sample; self.samples as usize],
-                ),
-            )),
-            PhotometricInterpretation::RGBPalette | PhotometricInterpretation::TransparencyMask => {
-                Err(TiffError::UnsupportedError(
+            // TIFF CIELab stores L as unsigned and a*/b* as signed
+            // samples.  The crate has no mixed-sample colour type, so expose
+            // the raw triple as Lab and let the caller interpret a*/b* as
+            // signed.
+            PhotometricInterpretation::CIELab => match self.photometric_samples {
+                3 if matches!(self.sample_format, SampleFormat::Uint) => {
+                    Ok(ColorType::Lab(self.bits_per_sample))
+                }
+                _ => Err(TiffError::UnsupportedError(
                     TiffUnsupportedError::InterpretationWithBits(
                         self.photometric_interpretation,
                         vec![self.bits_per_sample; self.samples as usize],
                     ),
-                ))
-            }
+                )),
+            },
+            // ITU-T T.42 (TIFF-FX) unsigned L*a*b* samples.  Like CIELab the
+            // crate exposes the raw triple as Lab; the caller applies the
+            // Decode tag (433) to recover signed L*/a*/b* values.
+            PhotometricInterpretation::ItuLab => match self.photometric_samples {
+                3 if matches!(self.sample_format, SampleFormat::Uint) => {
+                    Ok(ColorType::Lab(self.bits_per_sample))
+                }
+                _ => Err(TiffError::UnsupportedError(
+                    TiffUnsupportedError::InterpretationWithBits(
+                        self.photometric_interpretation,
+                        vec![self.bits_per_sample; self.samples as usize],
+                    ),
+                )),
+            },
+            PhotometricInterpretation::RGBPalette => Ok(ColorType::Palette(self.bits_per_sample)),
+            PhotometricInterpretation::TransparencyMask => Err(TiffError::UnsupportedError(
+                TiffUnsupportedError::InterpretationWithBits(
+                    self.photometric_interpretation,
+                    vec![self.bits_per_sample; self.samples as usize],
+                ),
+            )),
         }
     }
 
@@ -835,12 +843,15 @@ impl Image {
             | ColorType::CMYK(n)
             | ColorType::CMYKA(n)
             | ColorType::YCbCr(n)
+            | ColorType::Palette(n)
+            | ColorType::Lab(n)
             | ColorType::Gray(n)
             | ColorType::Multiband {
                 bit_depth: n,
                 num_samples: _,
             } if n == 8 || n == 16 || n == 32 || n == 64 => {}
-            ColorType::Gray(n)
+            ColorType::Palette(n)
+            | ColorType::Gray(n)
             | ColorType::Multiband {
                 bit_depth: n,
                 num_samples: _,
