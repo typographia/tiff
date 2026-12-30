@@ -525,12 +525,23 @@ impl Image {
                 )),
             },
             PhotometricInterpretation::RGBPalette => Ok(ColorType::Palette(self.bits_per_sample)),
-            PhotometricInterpretation::TransparencyMask => Err(TiffError::UnsupportedError(
-                TiffUnsupportedError::InterpretationWithBits(
-                    self.photometric_interpretation,
-                    vec![self.bits_per_sample; self.samples as usize],
-                ),
-            )),
+            // A TransparencyMask is a single bilevel sample plane; expose it
+            // as Gray(1) so the caller can turn the samples into alpha.
+            PhotometricInterpretation::TransparencyMask => {
+                if self.samples == 1
+                    && self.bits_per_sample == 1
+                    && matches!(self.sample_format, SampleFormat::Uint)
+                {
+                    Ok(ColorType::Gray(1))
+                } else {
+                    Err(TiffError::UnsupportedError(
+                        TiffUnsupportedError::InterpretationWithBits(
+                            self.photometric_interpretation,
+                            vec![self.bits_per_sample; self.samples as usize],
+                        ),
+                    ))
+                }
+            }
         }
     }
 

@@ -8,9 +8,12 @@ Upstream: image-rs/tiff 0.11.3, MIT.
   the variant remains public.  Palette files now report
   `ColorType::Palette(bits)` and read back one index per pixel; callers
   expand the `ColorMap` (Torcular does this in
-  `torcular-content/src/xfa_image_decode.rs`).  TransparencyMask is still
-  unsupported.  Sub-byte palette rows stay bit-packed, matching the crate's
-  Gray(1) behaviour.
+  `torcular-content/src/xfa_image_decode.rs`).  Sub-byte palette rows stay
+  bit-packed, matching the crate's Gray(1) behaviour.
+- `src/decoder/image.rs`: TransparencyMask (PhotometricInterpretation 4) with
+  one 1-bit Uint sample reports `ColorType::Gray(1)` so callers can read the
+  packed mask bits; other mask shapes stay unsupported.  Torcular turns the
+  bits into an alpha plane in `xfa_image_decode.rs`.
 - `src/decoder/image.rs`: CIELab (PhotometricInterpretation 8) now reports
   `ColorType::Lab(bits)` for three Uint samples and `Lab` is accepted by the
   readout validator, so the caller can expand L*/a*/b*.  a*/b* stay raw
